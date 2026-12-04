@@ -19,6 +19,7 @@ const EMPTY_FORM = {
     const [editingAdmin, setEditingAdmin] = useState(null)
     const [formData, setFormData] = useState(EMPTY_FORM)
     const [confirmDelete, setConfirmDelete] = useState(null)
+    const [confirmConvert, setConfirmConvert] = useState(null)
     const [showPromote, setShowPromote] = useState(false)
     const [promoteData, setPromoteData] = useState({
     user_id: '',
@@ -75,6 +76,18 @@ const EMPTY_FORM = {
         setConfirmDelete(null)
       },
       onError: (err) => showToast(err.response?.data?.detail || 'Failed to delete admin', 'error')
+    })
+
+    const convertToStudent = useMutation({
+      mutationFn: (id) => api.patch(`/admins/${id}/convert-to-student`),
+      onSuccess: () => {
+        showToast('Admin converted back to student')
+        queryClient.invalidateQueries(['all-admins'])
+        queryClient.invalidateQueries(['all-students-for-promote'])
+        setConfirmConvert(null)
+        closeForm()
+      },
+      onError: (err) => showToast(err.response?.data?.detail || 'Failed to convert admin', 'error')
     })
 
     const promoteAdmin = useMutation({
@@ -181,6 +194,33 @@ const EMPTY_FORM = {
                 </button>
                 <button
                   onClick={() => setConfirmDelete(null)}
+                  className="flex-1 border py-2.5 rounded-xl font-semibold text-sm hover:bg-gray-50"
+                >
+                  Cancel
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {confirmConvert && (
+          <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
+            <div className="bg-white rounded-2xl shadow-xl p-6 max-w-sm w-full mx-4">
+              <p className="text-2xl mb-3">↩️</p>
+              <h3 className="font-bold text-lg mb-2">Convert to Student?</h3>
+              <p className="text-gray-500 text-sm mb-6">
+                <strong>{confirmConvert.full_name}</strong> will lose admin privileges and become a student again.
+              </p>
+              <div className="flex gap-3">
+                <button
+                  onClick={() => convertToStudent.mutate(confirmConvert.id)}
+                  disabled={convertToStudent.isPending}
+                  className="flex-1 bg-blue-600 text-white py-2.5 rounded-xl font-semibold text-sm hover:bg-blue-700 disabled:opacity-50"
+                >
+                  {convertToStudent.isPending ? 'Converting...' : 'Yes, Convert'}
+                </button>
+                <button
+                  onClick={() => setConfirmConvert(null)}
                   className="flex-1 border py-2.5 rounded-xl font-semibold text-sm hover:bg-gray-50"
                 >
                   Cancel
@@ -448,6 +488,15 @@ const EMPTY_FORM = {
                   ? (isEditMode ? 'Saving...' : 'Creating...')
                   : (isEditMode ? 'Save Changes' : 'Create Admin')}
               </button>
+              {isEditMode && (
+                <button
+                  type="button"
+                  onClick={() => setConfirmConvert(editingAdmin)}
+                  className="border border-blue-300 text-blue-700 px-5 py-2.5 rounded-xl text-sm font-semibold hover:bg-blue-50"
+                >
+                  Convert back to Student
+                </button>
+              )}
               <button onClick={closeForm} className="border px-5 py-2.5 rounded-xl text-sm font-semibold hover:bg-gray-50">
                 Cancel
               </button>
