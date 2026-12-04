@@ -159,21 +159,6 @@ def update_admin(
     db.commit()
     return {"message": "Admin updated"}
 
-@router.patch("/{id}/convert-to-student")
-def convert_admin_to_student(
-    id: int,
-    db: Session = Depends(get_db),
-    current_user: User = Depends(require_super_admin)
-):
-    admin = db.query(User).filter(User.id == id, User.role == UserRole.admin).first()
-    if not admin:
-        raise HTTPException(status_code=404, detail="Admin not found")
-
-    admin.role = UserRole.student
-    db.query(AdminBranch).filter(AdminBranch.admin_id == id).delete()
-    db.commit()
-    return {"message": "Admin converted back to student"}
-
 @router.delete("/{id}")
 def delete_admin(
     id: int,
