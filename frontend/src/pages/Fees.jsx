@@ -134,7 +134,7 @@ function Fees() {
               <label className="block text-sm font-medium mb-1">Admin</label>
               <select value={formData.admin_id} onChange={e => setFormData({...formData, admin_id: e.target.value})} required className="w-full border rounded px-3 py-2">
                 <option value="">Select admin</option>
-                {admins?.map(a => <option key={a.id} value={a.id}>{a.email}</option>)}
+                {admins?.map(a => <option key={a.id} value={a.id}>{a.full_name}</option>)}
               </select>
             </div>
             <div className="col-span-2 flex gap-3">
