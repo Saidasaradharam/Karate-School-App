@@ -1,7 +1,11 @@
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 from database import get_db
-from models.models import User, Student, UserRole, ActiveBeltGrade
+from models.models import (
+    User, Student, UserRole, ActiveBeltGrade, FeeRecord,
+    OfflinePaymentRequest, Attendance, PromotionRequest,
+    Notification, RolePromotion, Photo
+)
 from auth.dependencies import get_current_user, require_admin, require_super_admin, get_admin_branch_ids
 from pydantic import BaseModel
 from typing import Optional
@@ -128,6 +132,36 @@ def get_student(student_id: int, db: Session = Depends(get_db), current_user: Us
         if student.user.branch_id not in branch_ids:
             raise HTTPException(status_code=403, detail="Access denied")
     return student
+
+@router.delete("/{student_id}")
+def delete_student(student_id: int, db: Session = Depends(get_db), current_user: User = Depends(require_admin)):
+    student = db.query(Student).filter(Student.id == student_id).first()
+    if not student:
+        raise HTTPException(status_code=404, detail="Student not found")
+
+    if current_user.role == UserRole.admin:
+        branch_ids = get_admin_branch_ids(db, current_user)
+        if student.user.branch_id not in branch_ids:
+            raise HTTPException(status_code=403, detail="Access denied")
+
+    user_id = student.user_id
+
+    db.query(FeeRecord).filter(FeeRecord.student_id == student_id).delete(synchronize_session=False)
+    db.query(OfflinePaymentRequest).filter(OfflinePaymentRequest.student_id == student_id).delete(synchronize_session=False)
+    db.query(Attendance).filter(Attendance.student_id == student_id).delete(synchronize_session=False)
+    db.query(PromotionRequest).filter(PromotionRequest.student_id == student_id).delete(synchronize_session=False)
+    db.query(Notification).filter(
+        (Notification.user_id == user_id) | (Notification.triggered_by == user_id)
+    ).delete(synchronize_session=False)
+    db.query(RolePromotion).filter(
+        (RolePromotion.user_id == user_id) | (RolePromotion.promoted_by == user_id)
+    ).delete(synchronize_session=False)
+    db.query(Photo).filter(Photo.uploader_id == user_id).delete(synchronize_session=False)
+
+    db.delete(student)
+    db.query(User).filter(User.id == user_id).delete(synchronize_session=False)
+    db.commit()
+    return {"message": "Student deleted"}
 
 @router.put("/me/profile-picture")
 def update_profile_picture(data: UserProfileUpdate, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
