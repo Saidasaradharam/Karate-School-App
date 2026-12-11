@@ -154,7 +154,15 @@ function AdminStudents() {
                     </td>
                     <td className="px-6 py-4 text-right">
                       <div className="flex justify-end items-center gap-3">
-                        <span className="text-blue-600 text-sm">View →</span>
+                        <button
+                          onClick={(event) => {
+                            event.stopPropagation()
+                            setSelectedStudent(s)
+                          }}
+                          className="px-3 py-1.5 border border-gray-200 text-blue-600 rounded-lg text-sm font-semibold hover:bg-blue-50"
+                        >
+                          Details
+                        </button>
                         <button
                           onClick={(event) => {
                             event.stopPropagation()
