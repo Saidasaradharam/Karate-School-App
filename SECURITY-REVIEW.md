@@ -17,18 +17,48 @@ This document summarizes the broad security review of the student deletion and p
 
 ### 1. Restrict public registration
 
-The public `/auth/register` endpoint should hard-code new accounts as students or remove role selection entirely. The server should validate or restrict branch membership independently of user input.
+The public `/auth/register` endpoint does not require authentication and currently accepts the caller-provided `role` and `branch_id` values.
+
+- Because `role=data.role` is accepted directly, an unauthenticated caller can send `role: "super_admin"` and create an account with full super-admin privileges.
+- Because `branch_id=data.branch_id` is accepted directly, a caller can also select a branch they are not authorized to join.
+- The frontend registration form is not an access-control mechanism. Removing the role and branch fields from the frontend does not prevent direct API requests.
+- A successful super-admin registration could expose all students, branches, fees, administrators, and administrative actions. It could also allow unauthorized account, branch, or password changes.
+
+Remediation:
+
+- Remove `role` and `branch_id` from the public registration request model.
+- Always assign `UserRole.student` on the server.
+- Validate that the selected branch exists and is active, or obtain branch membership through an approved registration or branch-request flow.
+- Do not expose a public account-type or privileged-role field.
+- Add a regression test that sends `role: "super_admin"` and verifies it is rejected or ignored.
+- If role selection is ever needed, move it behind an authenticated super-admin-only endpoint.
+
+Super-admin accounts should only be created or promoted through protected administrative workflows.
 
 ### 2. Validate admin passwords consistently
 
-Apply the same eight-character minimum and 72-byte maximum used by student password flows to:
+The super-admin admin-management UI and backend must enforce the same password policy for every admin account and password update.
+
+Currently, password creation through the UI only checks that a value is present. The current [SuperAdminAdmins.jsx](/C:/Projects/Karate-School-App/frontend/src/pages/superadmin/SuperAdminAdmins.jsx) submission logic does not enforce a minimum length or the bcrypt-safe 72-byte limit before sending a password.
+
+The backend admin creation and update models in [admins.py](/C:/Projects/Karate-School-App/backend/routers/admins.py) now use Pydantic password validation, but these controls must remain consistent across every admin password path:
 
 - Admin creation
 - Admin password updates
 - Legacy `/auth/create-admin`
 - Public and student registration
 
-Mirror these constraints in the frontend and return validation responses rather than uncaught hashing errors.
+Required policy:
+
+- Minimum: 8 characters.
+- Maximum: 72 UTF-8 bytes because of bcrypt's underlying limit.
+- Admin creation: require a password and reject weak or oversized values.
+- Admin editing: require validation only when a replacement password is supplied; an empty password should continue to mean "keep the existing password."
+- Frontend: provide matching `minLength`, `maxLength`, and UTF-8 byte validation where necessary.
+- Backend: perform validation in Pydantic or a shared validator before calling `hash_password`.
+- Unexpected hashing or database failures must return controlled 4xx/5xx responses, not uncaught exceptions.
+
+Mirroring validation in the frontend improves the user experience but is not a security boundary. The backend remains authoritative.
 
 ### 3. Make student deletion transactional
 
@@ -49,3 +79,15 @@ Pydantic models should prevent oversized passwords before they reach `hash_passw
 - Frontend browser flows were not exercised through an automated end-to-end test.
 - Password-generation hash behavior was smoke-tested; the correct password succeeded and an incorrect password failed.
 - Backend compilation and frontend production build passed during implementation verification.
+
+## Remediation status
+
+- Finding 1: Public registration now rejects every role other than `student` while retaining `branch_id`; the branch field remains available for student registration.
+- Finding 2: Admin create/update password fields now have frontend length and UTF-8 byte checks plus backend Pydantic and bcrypt-byte validation.
+- Public registration now verifies that `branch_id` belongs to an active branch and locks that branch row during account creation.
+- Public registration now converts duplicate-email integrity failures into a controlled 409 response.
+- Duplicate promotion-request route implementations were removed so each method/path has one reachable handler.
+- Finding 3: Fixed by adding Pydantic password validation to admin create and update models.
+- Finding 4: Fixed by deleting and flushing the Student before deleting the User within one rollback-handled transaction.
+- Finding 5: Fixed by making legacy admin creation atomic with `db.flush()` and one commit.
+- Finding 6: Fixed by enforcing password byte limits in Pydantic for login, registration, admin creation/update, and password-change routes, with database error rollback handling.

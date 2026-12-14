@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 from database import get_db
-from models.models import Student, User, UserRole
+from models.models import Branch, Student, User, UserRole
 from auth.utils import hash_password, verify_password
 from auth.jwt import create_access_token
 from pydantic import BaseModel, EmailStr, Field, field_validator
@@ -108,19 +108,36 @@ def create_admin(data: AdminCreateRequest, db: Session = Depends(get_db), curren
 
 @router.post("/register")
 def register(data: RegisterRequest, db: Session = Depends(get_db)):
+    if data.role != UserRole.student:
+        raise HTTPException(status_code=403, detail="Only student registration is allowed")
     data.email = sanitize(data.email).lower()
     existing = db.query(User).filter(User.email == data.email).first()
     if existing:
         raise HTTPException(status_code=400, detail="Email already registered")
-    user = User(
-        email=data.email,
-        hashed_password=hash_password(data.password),
-        role=data.role,
-        branch_id=data.branch_id
-    )
-    db.add(user)
-    db.commit()
-    db.refresh(user)
+    try:
+        branch = db.query(Branch).filter(
+            Branch.id == data.branch_id,
+            Branch.is_active == True
+        ).with_for_update().first()
+        if not branch:
+            db.rollback()
+            raise HTTPException(status_code=400, detail="Invalid or inactive branch")
+
+        user = User(
+            email=data.email,
+            hashed_password=hash_password(data.password),
+            role=data.role,
+            branch_id=data.branch_id
+        )
+        db.add(user)
+        db.commit()
+        db.refresh(user)
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="Email already registered")
+    except SQLAlchemyError:
+        db.rollback()
+        raise HTTPException(status_code=500, detail="Could not register student")
     return {"message": "Registered successfully", "user_id": user.id}
 
 @router.post("/login")

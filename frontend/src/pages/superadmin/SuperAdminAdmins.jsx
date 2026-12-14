@@ -145,9 +145,25 @@ const EMPTY_FORM = {
         additional_branch_ids: formData.additional_branch_ids.map(id => parseInt(id))
       }
       if (editingAdmin) {
-        if (!payload.password) delete payload.password
+        if (!payload.password) {
+          delete payload.password
+        } else if (payload.password.length < 8) {
+          showToast('Password must be at least 8 characters', 'error')
+          return
+        } else if (new TextEncoder().encode(payload.password).length > 72) {
+          showToast('Password must not exceed 72 bytes', 'error')
+          return
+        }
         updateAdmin.mutate({ id: editingAdmin.id, data: payload })
       } else {
+        if (payload.password.length < 8) {
+          showToast('Password must be at least 8 characters', 'error')
+          return
+        }
+        if (new TextEncoder().encode(payload.password).length > 72) {
+          showToast('Password must not exceed 72 bytes', 'error')
+          return
+        }
         createAdmin.mutate(payload)
       }
     }
@@ -441,7 +457,13 @@ const EMPTY_FORM = {
             <div className="flex gap-3 mt-6">
               <button
                 onClick={handleSubmit}
-                disabled={isPending || !formData.email || (!isEditMode && !formData.password) || !formData.primary_branch_id}
+                disabled={
+                  isPending ||
+                  !formData.email ||
+                  (!isEditMode && (!formData.password || formData.password.length < 8)) ||
+                  (formData.password && new TextEncoder().encode(formData.password).length > 72) ||
+                  !formData.primary_branch_id
+                }
                 className="bg-gray-900 text-white px-5 py-2.5 rounded-xl text-sm font-semibold disabled:opacity-50"
               >
                 {isPending
