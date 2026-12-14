@@ -20,6 +20,12 @@ function StudentProfile() {
   const { toasts, showToast } = useToast()
   const [editing, setEditing] = useState(false)
   const [formData, setFormData] = useState(null)
+  const [showChangePassword, setShowChangePassword] = useState(false)
+  const [passwordData, setPasswordData] = useState({
+    current_password: '',
+    new_password: '',
+    confirm_password: ''
+  })
 
   const { data: profile, isLoading } = useQuery({
     queryKey: ['my-profile'],
@@ -45,6 +51,16 @@ function StudentProfile() {
     onError: (err) => showToast(err.response?.data?.detail || 'Failed to update', 'error')
   })
 
+  const changePassword = useMutation({
+    mutationFn: (data) => api.put('/auth/change-password', data),
+    onSuccess: () => {
+      showToast('Password changed successfully')
+      setShowChangePassword(false)
+      setPasswordData({ current_password: '', new_password: '', confirm_password: '' })
+    },
+    onError: (err) => showToast(err.response?.data?.detail || 'Failed to change password', 'error')
+  })
+
   function handleChange(e) {
     setFormData({ ...formData, [e.target.name]: e.target.value })
   }
@@ -60,6 +76,25 @@ function StudentProfile() {
       belt_grade: formData.belt_grade,
       last_graduation_date: formData.last_graduation_date || null,
       emergency_contact: formData.emergency_contact
+    })
+  }
+
+  function submitPasswordChange() {
+    if (passwordData.new_password.length < 8) {
+      showToast('New password must be at least 8 characters', 'error')
+      return
+    }
+    if (new TextEncoder().encode(passwordData.new_password).length > 72) {
+      showToast('New password is too long', 'error')
+      return
+    }
+    if (passwordData.new_password !== passwordData.confirm_password) {
+      showToast('New passwords do not match', 'error')
+      return
+    }
+    changePassword.mutate({
+      current_password: passwordData.current_password,
+      new_password: passwordData.new_password
     })
   }
 
@@ -100,12 +135,20 @@ function StudentProfile() {
         <div className="relative flex items-center gap-6">
           
           {!editing && (
-            <button
-              onClick={() => setEditing(true)}
-              className="bg-white text-gray-900 px-5 py-2.5 rounded-xl font-semibold text-sm hover:bg-gray-100 transition-colors flex-shrink-0"
-            >
-              Edit Profile
-            </button>
+            <div className="flex gap-3">
+              <button
+                onClick={() => setEditing(true)}
+                className="bg-white text-gray-900 px-5 py-2.5 rounded-xl font-semibold text-sm hover:bg-gray-100 transition-colors flex-shrink-0"
+              >
+                Edit Profile
+              </button>
+              <button
+                onClick={() => setShowChangePassword(true)}
+                className="border border-white/30 text-white px-5 py-2.5 rounded-xl font-semibold text-sm hover:bg-white/10 transition-colors flex-shrink-0"
+              >
+                Change Password
+              </button>
+            </div>
           )}
         </div>
       </div>
@@ -245,6 +288,63 @@ function StudentProfile() {
           </div>
         )}
       </form>
+
+      {showChangePassword && (
+        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
+          <div className="bg-white rounded-2xl shadow-xl p-6 max-w-sm w-full mx-4">
+            <h3 className="font-bold text-lg mb-2">Change Password</h3>
+            <p className="text-gray-500 text-sm mb-4">
+              Enter your current password and choose a new one.
+            </p>
+            <div className="space-y-3">
+              <input
+                type="password"
+                value={passwordData.current_password}
+                onChange={e => setPasswordData({ ...passwordData, current_password: e.target.value })}
+                placeholder="Current password"
+                autoComplete="current-password"
+                className="w-full border rounded-lg px-3 py-2.5 text-sm"
+              />
+              <input
+                type="password"
+                value={passwordData.new_password}
+                onChange={e => setPasswordData({ ...passwordData, new_password: e.target.value })}
+                placeholder="New password"
+                autoComplete="new-password"
+                maxLength={72}
+                className="w-full border rounded-lg px-3 py-2.5 text-sm"
+              />
+              <input
+                type="password"
+                value={passwordData.confirm_password}
+                onChange={e => setPasswordData({ ...passwordData, confirm_password: e.target.value })}
+                placeholder="Confirm new password"
+                autoComplete="new-password"
+                maxLength={72}
+                className="w-full border rounded-lg px-3 py-2.5 text-sm"
+              />
+            </div>
+            <div className="flex gap-3 mt-6">
+              <button
+                onClick={submitPasswordChange}
+                disabled={changePassword.isPending}
+                className="flex-1 bg-gray-900 text-white py-2.5 rounded-xl font-semibold text-sm hover:bg-gray-700 disabled:opacity-50"
+              >
+                {changePassword.isPending ? 'Changing...' : 'Change Password'}
+              </button>
+              <button
+                onClick={() => {
+                  setShowChangePassword(false)
+                  setPasswordData({ current_password: '', new_password: '', confirm_password: '' })
+                }}
+                className="flex-1 border py-2.5 rounded-xl font-semibold text-sm hover:bg-gray-50"
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </MainLayout>
   )
 }

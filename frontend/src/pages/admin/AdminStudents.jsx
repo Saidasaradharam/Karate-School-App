@@ -16,6 +16,8 @@ function AdminStudents() {
   const [showPromote, setShowPromote] = useState(false)
   const [selectedBranch, setSelectedBranch] = useState(null)
   const [confirmDelete, setConfirmDelete] = useState(null)
+  const [resetStudent, setResetStudent] = useState(null)
+  const [temporaryPassword, setTemporaryPassword] = useState(null)
   const { toasts, showToast } = useToast()
 
   const deleteStudent = useMutation({
@@ -27,6 +29,28 @@ function AdminStudents() {
     },
     onError: (err) => showToast(err.response?.data?.detail || 'Failed to delete student', 'error')
   })
+
+  const resetPassword = useMutation({
+    mutationFn: (id) => api.put(`/students/${id}/password`),
+    onSuccess: (response) => {
+      setTemporaryPassword(response.data.temporary_password)
+      setResetStudent(null)
+    },
+    onError: (err) => showToast(err.response?.data?.detail || 'Failed to reset password', 'error')
+  })
+
+  function openPasswordReset(student) {
+    setResetStudent(student)
+  }
+
+  async function copyTemporaryPassword() {
+    try {
+      await navigator.clipboard.writeText(temporaryPassword)
+      showToast('Temporary password copied')
+    } catch {
+      showToast('Could not copy password. Select it manually.', 'error')
+    }
+  }
 
   const { data: myBranches } = useQuery({
     queryKey: ['my-branches'],
@@ -166,6 +190,15 @@ function AdminStudents() {
                         <button
                           onClick={(event) => {
                             event.stopPropagation()
+                            openPasswordReset(s)
+                          }}
+                          className="px-3 py-1.5 border border-amber-200 text-amber-700 rounded-lg text-sm font-semibold hover:bg-amber-50"
+                        >
+                          Reset Password
+                        </button>
+                        <button
+                          onClick={(event) => {
+                            event.stopPropagation()
                             setConfirmDelete(s)
                           }}
                           className="px-3 py-1.5 border border-red-200 text-red-600 rounded-lg text-sm font-semibold hover:bg-red-50"
@@ -203,6 +236,60 @@ function AdminStudents() {
                 className="flex-1 border py-2.5 rounded-xl font-semibold text-sm hover:bg-gray-50"
               >
                 Cancel
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {resetStudent && (
+        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
+          <div className="bg-white rounded-2xl shadow-xl p-6 max-w-sm w-full mx-4">
+            <h3 className="font-bold text-lg mb-2">Reset Student Password</h3>
+            <p className="text-gray-500 text-sm mb-4">
+              Generate a secure temporary password for <strong>{resetStudent.full_name}</strong>? The password will replace their current password.
+            </p>
+            <div className="flex gap-3 mt-6">
+              <button
+                onClick={() => resetPassword.mutate(resetStudent.id)}
+                disabled={resetPassword.isPending}
+                className="flex-1 bg-amber-600 text-white py-2.5 rounded-xl font-semibold text-sm hover:bg-amber-700 disabled:opacity-50"
+              >
+                {resetPassword.isPending ? 'Generating...' : 'Generate Password'}
+              </button>
+              <button
+                onClick={() => setResetStudent(null)}
+                className="flex-1 border py-2.5 rounded-xl font-semibold text-sm hover:bg-gray-50"
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {temporaryPassword && (
+        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
+          <div className="bg-white rounded-2xl shadow-xl p-6 max-w-sm w-full mx-4">
+            <h3 className="font-bold text-lg mb-2">Temporary Password</h3>
+            <p className="text-gray-500 text-sm mb-4">
+              Share this password securely with the student. It will not be shown again.
+            </p>
+            <div className="bg-gray-100 border border-gray-200 rounded-lg px-4 py-3 text-center font-mono text-lg font-bold select-all break-all">
+              {temporaryPassword}
+            </div>
+            <div className="flex gap-3 mt-6">
+              <button
+                onClick={copyTemporaryPassword}
+                className="flex-1 bg-amber-600 text-white py-2.5 rounded-xl font-semibold text-sm hover:bg-amber-700"
+              >
+                Copy Password
+              </button>
+              <button
+                onClick={() => setTemporaryPassword(null)}
+                className="flex-1 border py-2.5 rounded-xl font-semibold text-sm hover:bg-gray-50"
+              >
+                Close
               </button>
             </div>
           </div>

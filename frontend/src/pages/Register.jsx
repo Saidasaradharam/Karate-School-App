@@ -84,7 +84,7 @@ useEffect(() => {
           <label className="block text-sm font-medium mb-1">
             Password <span className="text-red-500">*</span>
           </label>
-          <input type="password" name="password" value={formData.password} onChange={handleChange} required className="w-full border rounded px-3 py-2" />
+          <input type="password" name="password" value={formData.password} onChange={handleChange} required minLength={8} maxLength={72} className="w-full border rounded px-3 py-2" />
         </div>
 
         <div>

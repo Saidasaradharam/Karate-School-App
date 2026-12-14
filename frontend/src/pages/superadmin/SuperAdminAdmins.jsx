@@ -355,7 +355,7 @@ const EMPTY_FORM = {
                     ? <span className="text-gray-400 font-normal normal-case text-xs">(blank = keep current)</span>
                     : <span className="text-red-500">*</span>}
                 </label>
-                <input type="password" value={formData.password} onChange={e => setFormData({...formData, password: e.target.value})} placeholder={isEditMode ? '••••••••' : ''} className={inputClass} />
+                <input type="password" value={formData.password} onChange={e => setFormData({...formData, password: e.target.value})} placeholder={isEditMode ? '••••••••' : ''} minLength={8} maxLength={72} className={inputClass} />
               </div>
               <div>
                 <label className={labelClass}>Contact <span className="text-red-500">*</span></label>

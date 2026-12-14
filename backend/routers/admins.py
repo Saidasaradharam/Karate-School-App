@@ -1,10 +1,11 @@
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from utils.notify import notify_user
 from database import get_db
 from models.models import User, Student, UserRole, AdminBranch, Branch, PromotionRequest
 from auth.dependencies import get_current_user, require_super_admin, require_admin
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, field_validator
 from typing import Optional
 from datetime import datetime
 
@@ -12,7 +13,7 @@ router = APIRouter(prefix="/admins", tags=["Admins"])
 
 class AdminCreateRequest(BaseModel):
     email: str
-    password: str
+    password: str = Field(min_length=8, max_length=128)
     full_name: str
     primary_branch_id: int        
     additional_branch_ids: list[int] = [] 
@@ -21,9 +22,16 @@ class AdminCreateRequest(BaseModel):
     address: str
     belt_grade: str
 
+    @field_validator("password")
+    @classmethod
+    def validate_password_length(cls, password: str) -> str:
+        if len(password.encode("utf-8")) > 72:
+            raise ValueError("Password must not exceed 72 bytes")
+        return password
+
 class AdminUpdateRequest(BaseModel):
     email: Optional[str] = None
-    password: Optional[str] = None
+    password: Optional[str] = Field(default=None, min_length=8, max_length=128)
     full_name: Optional[str] = None
     primary_branch_id: Optional[int] = None
     additional_branch_ids: Optional[list[int]] = None
@@ -31,6 +39,13 @@ class AdminUpdateRequest(BaseModel):
     contact: Optional[str] = None
     address: Optional[str] = None
     belt_grade: Optional[str] = None
+
+    @field_validator("password")
+    @classmethod
+    def validate_password_length(cls, password: Optional[str]) -> Optional[str]:
+        if password is not None and len(password.encode("utf-8")) > 72:
+            raise ValueError("Password must not exceed 72 bytes")
+        return password
 
 class PromoteRequest(BaseModel):
     user_id: int
@@ -75,31 +90,37 @@ def create_admin(
         raise HTTPException(status_code=409, detail="Email already registered")
 
     from auth.utils import hash_password
-    user = User(
-        email=data.email,
-        hashed_password=hash_password(data.password),
-        role=UserRole.admin,
-        branch_id=data.primary_branch_id  # primary branch
-    )
-    db.add(user)
-    db.flush()
+    try:
+        user = User(
+            email=data.email,
+            hashed_password=hash_password(data.password),
+            role=UserRole.admin,
+            branch_id=data.primary_branch_id
+        )
+        db.add(user)
+        db.flush()
 
-    student = Student(
-        user_id=user.id,
-        full_name=data.full_name,
-        dob=data.dob,
-        contact=data.contact,
-        address=data.address,
-        belt_grade=data.belt_grade
-    )
-    db.add(student)
+        student = Student(
+            user_id=user.id,
+            full_name=data.full_name,
+            dob=data.dob,
+            contact=data.contact,
+            address=data.address,
+            belt_grade=data.belt_grade
+        )
+        db.add(student)
 
-    # Add primary + additional branches
-    all_branch_ids = list(set([data.primary_branch_id] + data.additional_branch_ids))
-    for branch_id in all_branch_ids:
-        db.add(AdminBranch(admin_id=user.id, branch_id=branch_id))
+        all_branch_ids = list(set([data.primary_branch_id] + data.additional_branch_ids))
+        for branch_id in all_branch_ids:
+            db.add(AdminBranch(admin_id=user.id, branch_id=branch_id))
 
-    db.commit()
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="Could not create admin")
+    except SQLAlchemyError:
+        db.rollback()
+        raise HTTPException(status_code=500, detail="Could not create admin")
     return {"message": "Admin created", "admin_id": user.id}
 
 @router.put("/{id}/branches")
@@ -133,30 +154,37 @@ def update_admin(
     if not admin:
         raise HTTPException(status_code=404, detail="Admin not found")
 
-    if data.email: admin.email = data.email
-    if data.password:
-        from auth.utils import hash_password
-        admin.hashed_password = hash_password(data.password)
-    if data.primary_branch_id:
-        admin.branch_id = data.primary_branch_id
+    try:
+        if data.email: admin.email = data.email
+        if data.password:
+            from auth.utils import hash_password
+            admin.hashed_password = hash_password(data.password)
+        if data.primary_branch_id:
+            admin.branch_id = data.primary_branch_id
 
-    student = db.query(Student).filter(Student.user_id == id).first()
-    if student:
-        if data.full_name: student.full_name = data.full_name
-        if data.dob: student.dob = data.dob
-        if data.contact: student.contact = data.contact
-        if data.address: student.address = data.address
-        if data.belt_grade: student.belt_grade = data.belt_grade
+        student = db.query(Student).filter(Student.user_id == id).first()
+        if student:
+            if data.full_name: student.full_name = data.full_name
+            if data.dob: student.dob = data.dob
+            if data.contact: student.contact = data.contact
+            if data.address: student.address = data.address
+            if data.belt_grade: student.belt_grade = data.belt_grade
 
-    if data.primary_branch_id is not None or data.additional_branch_ids is not None:
-        primary = data.primary_branch_id or admin.branch_id
-        additional = data.additional_branch_ids or []
-        all_branch_ids = list(set([primary] + additional))
-        db.query(AdminBranch).filter(AdminBranch.admin_id == id).delete()
-        for branch_id in all_branch_ids:
-            db.add(AdminBranch(admin_id=id, branch_id=branch_id))
+        if data.primary_branch_id is not None or data.additional_branch_ids is not None:
+            primary = data.primary_branch_id or admin.branch_id
+            additional = data.additional_branch_ids or []
+            all_branch_ids = list(set([primary] + additional))
+            db.query(AdminBranch).filter(AdminBranch.admin_id == id).delete()
+            for branch_id in all_branch_ids:
+                db.add(AdminBranch(admin_id=id, branch_id=branch_id))
 
-    db.commit()
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="Could not update admin")
+    except SQLAlchemyError:
+        db.rollback()
+        raise HTTPException(status_code=500, detail="Could not update admin")
     return {"message": "Admin updated"}
 
 @router.delete("/{id}")
