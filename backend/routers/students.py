@@ -1,10 +1,11 @@
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
+from sqlalchemy.exc import IntegrityError
 from database import get_db
 from models.models import (
     User, Student, UserRole, ActiveBeltGrade, FeeRecord,
     OfflinePaymentRequest, Attendance, PromotionRequest,
-    Notification, RolePromotion, Photo
+    Notification, RolePromotion, Photo, BranchRequest, AdminBranch
 )
 from auth.dependencies import get_current_user, require_admin, require_super_admin, get_admin_branch_ids
 from pydantic import BaseModel
@@ -150,6 +151,14 @@ def delete_student(student_id: int, db: Session = Depends(get_db), current_user:
     db.query(OfflinePaymentRequest).filter(OfflinePaymentRequest.student_id == student_id).delete(synchronize_session=False)
     db.query(Attendance).filter(Attendance.student_id == student_id).delete(synchronize_session=False)
     db.query(PromotionRequest).filter(PromotionRequest.student_id == student_id).delete(synchronize_session=False)
+    db.query(PromotionRequest).filter(PromotionRequest.reviewed_by == user_id).update(
+        {PromotionRequest.reviewed_by: None},
+        synchronize_session=False
+    )
+    db.query(ActiveBeltGrade).filter(ActiveBeltGrade.updated_by == user_id).update(
+        {ActiveBeltGrade.updated_by: None},
+        synchronize_session=False
+    )
     db.query(Notification).filter(
         (Notification.user_id == user_id) | (Notification.triggered_by == user_id)
     ).delete(synchronize_session=False)
@@ -157,10 +166,21 @@ def delete_student(student_id: int, db: Session = Depends(get_db), current_user:
         (RolePromotion.user_id == user_id) | (RolePromotion.promoted_by == user_id)
     ).delete(synchronize_session=False)
     db.query(Photo).filter(Photo.uploader_id == user_id).delete(synchronize_session=False)
+    db.query(AdminBranch).filter(AdminBranch.admin_id == user_id).delete(synchronize_session=False)
+    db.query(BranchRequest).filter(BranchRequest.requested_by == user_id).delete(synchronize_session=False)
+    db.query(OfflinePaymentRequest).filter(OfflinePaymentRequest.admin_id == user_id).delete(synchronize_session=False)
+    db.query(Attendance).filter(Attendance.marked_by == user_id).delete(synchronize_session=False)
 
     db.delete(student)
     db.query(User).filter(User.id == user_id).delete(synchronize_session=False)
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Student could not be deleted because related records still exist"
+        )
     return {"message": "Student deleted"}
 
 @router.put("/me/profile-picture")
